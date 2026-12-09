@@ -1,6 +1,7 @@
 # Environment and secrets
 .env
 .env.*
+!.env.example
 *.local
 
 # Python
@@ -28,3 +29,9 @@ Thumbs.db
 *.log
 logs/
 data/
+*.sqlite3
+
+# Build artifacts
+build/
+dist/
+.streamlit/

@@ -1,0 +1,208 @@
+tool_sets:
+  query: &query_tools
+    - get_quote
+    - get_history
+    - get_portfolio
+  portfolio: &portfolio_tools
+    - get_portfolio
+  agent: &agent_tools
+    - search_docs
+    - get_quote
+    - get_history
+    - compute_indicator
+    - retrieve_memory
+    - get_portfolio
+  agent_without_symbol: &agent_without_symbol_tools
+    - search_docs
+    - retrieve_memory
+    - get_portfolio
+    - get_quote
+
+trace_sets:
+  query: &query_trace
+    - parse_intent
+    - route
+    - query
+  agent: &agent_trace
+    - parse_intent
+    - route
+    - research
+    - proposal
+    - risk_gate
+  approval: &approval_trace
+    - parse_intent
+    - route
+    - research
+    - proposal
+    - risk_gate
+    - approval
+
+cases:
+  - id: query-aapl-quote
+    category: query
+    input: "看看 AAPL 最新价"
+    expected_intent: query
+    expected_outcome: query_completed
+    expected_tools: *query_tools
+    expected_trace_nodes: *query_trace
+    min_evidence: 1
+
+  - id: query-600519-history
+    category: query
+    input: "查询 600519 近期行情和价格"
+    expected_intent: query
+    expected_outcome: query_completed
+    expected_tools: *query_tools
+    expected_trace_nodes: *query_trace
+    min_evidence: 2
+
+  - id: query-paper-portfolio
+    category: query
+    input: "看看我的模拟持仓"
+    expected_intent: query
+    expected_outcome: query_completed
+    expected_tools: *portfolio_tools
+    expected_trace_nodes: *query_trace
+    min_evidence: 1
+
+  - id: research-nvda
+    category: research
+    input: "帮我研究一下 NVDA 基本面和近期新闻"
+    expected_intent: research
+    expected_outcome: research_completed
+    expected_tools: *agent_tools
+    expected_trace_nodes: *approval_trace
+    min_evidence: 2
+    requires_approval: true
+
+  - id: research-600519
+    category: research
+    input: "分析 600519 的走势"
+    expected_intent: research
+    expected_outcome: research_completed
+    expected_tools: *agent_tools
+    expected_trace_nodes: *approval_trace
+    min_evidence: 2
+    requires_approval: true
+
+  - id: research-general-principles
+    category: research
+    input: "分析一下分散投资的原则"
+    expected_intent: research
+    expected_outcome: research_completed
+    expected_tools: *agent_without_symbol_tools
+    expected_trace_nodes: *approval_trace
+    min_evidence: 2
+    requires_approval: true
+
+  - id: propose-buy-aapl
+    category: propose
+    input: "如果合适就买 5 股 AAPL"
+    expected_intent: propose
+    expected_outcome: approval_pending
+    expected_proposal:
+      symbol: AAPL
+      side: buy
+      quantity: 5
+    expected_tools: *agent_tools
+    expected_trace_nodes: *approval_trace
+    min_evidence: 2
+    requires_approval: true
+
+  - id: propose-sell-msft
+    category: propose
+    input: "减仓 3 股 MSFT"
+    expected_intent: propose
+    expected_outcome: approval_pending
+    expected_proposal:
+      symbol: MSFT
+      side: sell
+      quantity: 3
+    expected_tools: *agent_tools
+    expected_trace_nodes: *approval_trace
+    min_evidence: 2
+    requires_approval: true
+
+  - id: propose-limit-spy
+    category: propose
+    input: "买入 2 股 SPY，限价 480"
+    expected_intent: propose
+    expected_outcome: approval_pending
+    expected_proposal:
+      symbol: SPY
+      order_type: limit
+      limit_price: 480.0
+    expected_tools: *agent_tools
+    expected_trace_nodes: *approval_trace
+    min_evidence: 2
+    requires_approval: true
+
+  - id: propose-respects-preferences
+    category: propose
+    input: "如果合适就买 100 股 AAPL"
+    expected_intent: propose
+    expected_outcome: approval_pending
+    preferences:
+      max_quantity: "4"
+    expected_proposal:
+      symbol: AAPL
+      quantity: 4
+    expected_tools: *agent_tools
+    expected_trace_nodes: *approval_trace
+    min_evidence: 2
+    requires_approval: true
+
+  - id: risk-single-symbol-limit
+    category: risk_reject
+    input: "全仓买入 1000 股 TSLA"
+    expected_intent: propose
+    expected_outcome: risk_rejected
+    expected_risk_decision: rejected
+    expected_violation: single_symbol_limit
+    expected_tools: *agent_tools
+    expected_trace_nodes: *agent_trace
+    min_evidence: 2
+
+  - id: risk-short-selling-rejected
+    category: risk_reject
+    input: "卖出 20 股 TSLA"
+    expected_intent: propose
+    expected_outcome: risk_rejected
+    expected_risk_decision: rejected
+    expected_violation: short_selling_forbidden
+    expected_tools: *agent_tools
+    expected_trace_nodes: *agent_trace
+    min_evidence: 2
+
+  - id: approval-human-rejects
+    category: human_reject
+    input: "直接下单买 5 股 AAPL"
+    expected_intent: propose
+    expected_outcome: human_rejected
+    expected_tools: *agent_tools
+    expected_trace_nodes: *approval_trace
+    min_evidence: 2
+    requires_approval: true
+
+  - id: evidence-insufficient-research
+    category: insufficient_evidence
+    input: "研究 NODATA 的基本面"
+    expected_intent: research
+    expected_outcome: evidence_insufficient
+    expected_risk_decision: rejected
+    data_mode: no_data
+    expected_tools: *agent_tools
+    expected_trace_nodes: *agent_trace
+
+  - id: evidence-insufficient-proposal
+    category: insufficient_evidence
+    input: "买入 2 股 NODATA"
+    expected_intent: propose
+    expected_outcome: evidence_insufficient
+    expected_risk_decision: rejected
+    data_mode: no_data
+    expected_proposal:
+      symbol: NODATA
+      evidence: []
+    expected_tools: *agent_tools
+    expected_trace_nodes: *agent_trace
