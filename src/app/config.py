@@ -25,6 +25,32 @@ class Settings(BaseSettings):
     # Equity baseline used by the total-position risk rule (cash + holdings, demo only).
     paper_account_equity: float = 100_000.0
 
+    # Market data cache (separate SQLite database from the business store).
+    market_db_path: Path = Path("data/market.sqlite3")
+    market_quote_ttl_seconds: float = 3.0
+    market_offhours_quote_ttl_seconds: float = 60.0
+    market_history_ttl_seconds: float = 60.0
+    market_news_ttl_seconds: float = 300.0
+    market_report_ttl_seconds: float = 3600.0
+    market_instrument_ttl_seconds: float = 86400.0
+    market_calendar_ttl_seconds: float = 2592000.0
+    market_http_connect_timeout_seconds: float = 3.0
+    market_http_read_timeout_seconds: float = 5.0
+    market_rate_limit_per_second: float = 5.0
+    market_circuit_failures: int = 3
+    market_circuit_cooldown_seconds: float = 60.0
+    market_max_workers: int = 8
+    market_batch_size: int = 500
+    # Retention windows (days) and per-interval request span limits.
+    market_retention_1m_days: int = 30
+    market_retention_5m_days: int = 180
+    market_retention_30m_days: int = 730
+    market_retention_news_days: int = 180
+    market_retention_reports_days: int = 730
+    market_max_1m_span_days: int = 5
+    market_max_5m_span_days: int = 60
+    market_max_30m_span_days: int = 730
+
 
 def get_settings() -> Settings:
     return Settings()

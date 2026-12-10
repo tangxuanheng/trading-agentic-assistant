@@ -25,10 +25,10 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 
-# Logs and data
+# Logs and data (runtime data directory at repo root only)
 *.log
 logs/
-data/
+/data/
 *.sqlite3
 
 # Build artifacts

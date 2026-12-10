@@ -1,5 +1,6 @@
 import os
 import tempfile
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -10,7 +11,25 @@ from langgraph.types import Command
 
 import src.app.tools  # noqa: F401  registers all tools
 from ..graph.builder import build_graph
-from ..models.tool_schemas import DocHit, MemoryWriteInput
+from ..models.tool_schemas import (
+    Bar,
+    CalendarQuery,
+    CalendarResult,
+    DocHit,
+    HistoryQuery,
+    HistoryResult,
+    InstrumentQuery,
+    InstrumentResult,
+    MemoryWriteInput,
+    NewsItem,
+    NewsQuery,
+    NewsResult,
+    Quote,
+    ReportItem,
+    ReportQuery,
+    ReportResult,
+    ToolError,
+)
 from ..observability import trace as trace_module
 from ..observability.trace import clear_traces, recent_traces
 from ..persistence.checkpointer import get_checkpointer
@@ -28,6 +47,127 @@ _PRICES = {
     "TSLA": 250.0,
     "600519": 1688.0,
 }
+_SHANGHAI = timezone(timedelta(hours=8))
+_AS_OF = date(2026, 12, 9)
+
+
+class _FakeMarketService:
+    """Offline MarketDataService stand-in driven by the case ``data_mode``.
+
+    Symbols are returned verbatim on purpose: golden cases use US tickers such
+    as ``NVDA`` that are not valid A-share codes, so no normalization happens.
+    """
+
+    def __init__(self, data_mode: str = "normal") -> None:
+        self.data_mode = data_mode
+
+    def _data_error(self) -> ToolError | None:
+        if self.data_mode == "market_error":
+            return ToolError(
+                code="network_error",
+                message="golden market outage",
+                retryable=True,
+            )
+        if self.data_mode == "no_data":
+            return ToolError(code="no_data", message="golden fixture has no data")
+        return None
+
+    def _feed_error(self) -> ToolError | None:
+        if self.data_mode == "market_error":
+            return ToolError(
+                code="network_error",
+                message="golden market outage",
+                retryable=True,
+            )
+        return None
+
+    def get_quote(self, symbol: str, refresh: bool = False) -> Quote:
+        error = self._data_error()
+        if error is not None:
+            return Quote(symbol=symbol, currency="CNY", error=error)
+        return Quote(
+            symbol=symbol,
+            price=_PRICES.get(symbol, 100.0),
+            currency="CNY",
+            as_of=_AS_OF,
+            source="fake",
+        )
+
+    def get_history(self, query: HistoryQuery) -> HistoryResult:
+        base = {
+            "symbol": query.symbol,
+            "interval": query.interval,
+            "adjust": query.adjust,
+        }
+        error = self._data_error()
+        if error is not None:
+            return HistoryResult(**base, error=error)
+
+        frame = _history_frame(query.symbol, min(query.limit, 100), 1.0)
+        bars = [
+            Bar(
+                date=row["日期"].date(),
+                open=float(row["开盘"]),
+                high=float(row["最高"]),
+                low=float(row["最低"]),
+                close=float(row["收盘"]),
+                volume=int(row["成交量"]),
+                ts=datetime.combine(row["日期"].date(), time(15, 0), _SHANGHAI),
+                amount=None,
+            )
+            for _, row in frame.iterrows()
+        ]
+        return HistoryResult(
+            **base,
+            bars=bars,
+            source="fake",
+            fetched_at=datetime.now(UTC),
+        )
+
+    def get_news(self, query: NewsQuery) -> NewsResult:
+        error = self._feed_error()
+        if error is not None:
+            return NewsResult(error=error)
+        if self.data_mode == "no_data" or not (query.symbol or query.query):
+            return NewsResult(items=[], source="fake")
+        return NewsResult(
+            items=[
+                NewsItem(
+                    id="fake-news",
+                    symbol=query.symbol or "global",
+                    title="离线评估新闻",
+                    summary="golden fixture",
+                    source="fake",
+                )
+            ],
+            source="fake",
+        )
+
+    def search_reports(self, query: ReportQuery) -> ReportResult:
+        error = self._feed_error()
+        if error is not None:
+            return ReportResult(error=error)
+        if self.data_mode == "no_data":
+            return ReportResult(items=[], source="fake")
+        return ReportResult(
+            items=[
+                ReportItem(
+                    id="fake-report",
+                    symbol=query.symbol,
+                    title="离线评估研报",
+                    org="golden-securities",
+                    rating="买入",
+                    publish_date=_AS_OF,
+                )
+            ],
+            source="fake",
+        )
+
+    def search_instruments(self, query: InstrumentQuery) -> InstrumentResult:
+        return InstrumentResult(items=[], source="fake")
+
+    def get_trading_calendar(self, query: CalendarQuery) -> CalendarResult:
+        return CalendarResult(days=[], source="fake")
 
 
 def load_cases() -> list[dict[str, Any]]:
@@ -172,24 +312,16 @@ def _run_case(case: dict[str, Any], workspace: Path) -> dict[str, Any]:
     db_path = workspace / f"{case_id}.sqlite3"
     data_mode = case.get("data_mode", "normal")
 
-    def fake_download(symbol: str, days: int, timeout_seconds: float) -> pd.DataFrame:
-        if data_mode == "market_error":
-            raise ConnectionError("golden market outage")
-        if data_mode == "no_data":
-            return pd.DataFrame()
-        return _history_frame(symbol, days, timeout_seconds)
-
     def fake_search(query: str, top_k: int = 3) -> list[DocHit]:
         return [] if data_mode != "normal" else _search_docs(query, top_k)
 
     environment = {"DB_PATH": str(db_path), "LLM_API_KEY": ""}
     with (
         patch.dict(os.environ, environment),
-        patch.object(market, "_download_history", side_effect=fake_download),
+        patch.object(market, "_SERVICE", _FakeMarketService(data_mode)),
         patch.object(rag_service, "search", side_effect=fake_search),
         patch.object(trace_module.recorder, "path", workspace / "traces.jsonl"),
     ):
-        market._CACHE.clear()
         clear_traces()
         init_db(db_path).close()
         for key, value in (case.get("preferences") or {}).items():

@@ -107,15 +107,16 @@ def _build_evidence(
             items.append(
                 ProposalEvidence(
                     source=f"get_quote:{symbol}",
-                    snippet=f"{symbol} 最新可得日收盘价 {data['price']}。",
+                    snippet=f"{symbol} 最新价 {data['price']}。",
                 )
             )
         elif tool == "get_history" and data.get("bars"):
+            interval = data.get("interval", "1d")
             items.append(
                 ProposalEvidence(
                     source=f"get_history:{symbol}",
                     snippet=(
-                        f"{symbol} 获取到 {len(data['bars'])} 根日线，"
+                        f"{symbol} 获取到 {len(data['bars'])} 根 {interval} K 线，"
                         f"最新收盘价 {data['bars'][-1]['close']}。"
                     ),
                 )
@@ -130,6 +131,44 @@ def _build_evidence(
                             confidence=hit.get("score"),
                         )
                     )
+        elif tool == "get_news":
+            news_items = data.get("items") or []
+            news_symbol = next(
+                (row.get("symbol") for row in news_items if row.get("symbol")), symbol
+            )
+            for row in news_items[:2]:
+                title = (row.get("title") or "").strip()
+                if not title:
+                    continue
+                summary = (row.get("summary") or "").strip()
+                snippet = f"{title}（{summary}）" if summary else title
+                items.append(
+                    ProposalEvidence(
+                        source=f"get_news:{news_symbol}",
+                        snippet=snippet,
+                    )
+                )
+        elif tool == "search_reports":
+            report_items = data.get("items") or []
+            report_symbol = next(
+                (row.get("symbol") for row in report_items if row.get("symbol")), symbol
+            )
+            for row in report_items[:2]:
+                title = (row.get("title") or "").strip()
+                if not title:
+                    continue
+                details: list[str] = []
+                if row.get("org"):
+                    details.append(str(row["org"]))
+                if row.get("rating"):
+                    details.append(f"评级：{row['rating']}")
+                snippet = f"{title}（{'，'.join(details)}）" if details else title
+                items.append(
+                    ProposalEvidence(
+                        source=f"search_reports:{report_symbol}",
+                        snippet=snippet,
+                    )
+                )
     seen: set[tuple[str, str]] = set()
     unique: list[ProposalEvidence] = []
     for item in items:

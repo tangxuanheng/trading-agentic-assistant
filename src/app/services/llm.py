@@ -8,20 +8,21 @@ from ..config import Settings, get_settings
 from ..models.state_models import Evidence, Intent, IntentClassification
 
 _KEYWORD_RULES: dict[Intent, list[str]] = {
-    Intent.QUERY: [
-        "价格", "行情", "最新价", "现价", "持仓", "盈亏", "余额",
-        "quote", "price", "portfolio", "position", "holdings",
-    ],
     Intent.PROPOSE: [
         "买入", "卖出", "建仓", "加仓", "减仓", "下单", "买", "卖",
         "buy", "sell", "trade", "order", "交易",
     ],
+    Intent.RESEARCH: [
+        "研究", "分析", "调研", "基本面", "为什么", "走势",
+        "research", "analyze", "analysis",
+    ],
     Intent.REVIEW: [
         "复盘", "回顾", "表现", "收益", "review", "performance",
     ],
-    Intent.RESEARCH: [
-        "研究", "分析", "调研", "研报", "基本面", "为什么", "走势",
-        "research", "analyze", "analysis",
+    Intent.QUERY: [
+        "价格", "行情", "最新价", "现价", "持仓", "盈亏", "余额",
+        "新闻", "资讯", "消息", "研报", "评级", "目标价",
+        "quote", "price", "portfolio", "position", "holdings", "news", "report",
     ],
 }
 

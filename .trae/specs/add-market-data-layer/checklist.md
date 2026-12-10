@@ -1,0 +1,45 @@
+# Checklist
+
+- [x] 数据源调研表已落文档：覆盖报价、1m/5m/30m/日/周/月 K 线、新闻、研报、标的、日历，并标注实测结果与限制
+- [x] 标的规范化支持 `600519`、`sh600519`、`600519.SH`、`SH600519`，沪/深/北交所推断正确，歧义有明确规则
+- [x] `get_history` 支持 `1m/5m/30m/1d/1w/1M` 六种周期，返回字段完整且按时间升序
+- [x] `none/qfq/hfq` 三种复权口径分区存储，同一查询不混用
+- [x] 成交量统一为“股”、成交额统一为“元”、价格“元”、时区 `Asia/Shanghai`，K 线时间戳语义统一为 bar 结束时间
+- [x] 腾讯/新浪/东财 K 线字段顺序差异在解析层显式映射，并有 fixture 测试
+- [x] `data/market.sqlite3` 独立于 `app.sqlite3`，启用 WAL、busy_timeout 与覆盖索引
+- [x] bars 表以 `(symbol, interval, adjust, ts)` 唯一，重复写入幂等
+- [x] 批量 UPSERT 分块执行，单次事务不无限增长
+- [x] 增量同步只补缺失区间/最新窗口，不重复全量拉取
+- [x] `sync_state` 记录水位、成功时间、失败原因与 Provider
+- [x] 按周期保留策略可配置并在启动/每日首次访问触发清理
+- [x] 内存 TTL/LRU 缓存生效，命中时外部调用次数为 0
+- [x] 单飞锁生效，并发查询同一 key 只触发一次外部请求
+- [x] 令牌桶限流与熔断器生效，连续失败源进入冷却
+- [x] 报价降级链 `腾讯→新浪→AkShare` 可用（东财报价接口不稳定，不纳入），结果带 `source/fallback_used`
+- [x] 日/周/月与分钟 K 线降级链可用，东财限流时能切换腾讯/新浪
+- [x] 所有 Provider 失败且无本地数据时返回结构化 `ToolError`，不抛未捕获异常
+- [x] Provider 失败但本地有覆盖数据时返回 stale 数据并标记 `is_stale=true`
+- [x] `get_quote` 返回现价、昨收、开高低、量额、涨跌幅、行情时间与来源
+- [x] 交易时段报价 TTL 3 秒、非交易时段 60 秒（可配置），非交易日标记 stale
+- [x] 新闻查询支持按标的/关键词，正文截断、按标题/URL 去重、TTL 5 分钟
+- [x] 研报查询支持按标的，返回机构、评级、盈利预测、链接，TTL 1 小时
+- [x] `search_instrument` 本地优先，未命中联网并缓存；中文名搜索可用
+- [x] `get_trading_calendar` 返回每日开市状态与前后交易日，日历缓存可用
+- [x] OHLC 关系、有限值、非负成交量校验生效，非法行被丢弃并告警
+- [x] 同一 K 线来源冲突时保留高优先级数据，不被低优先级覆盖
+- [x] 六周期请求跨度上限生效，超限返回 `range_too_large`
+- [x] 1m 历史超出免费源回溯范围时返回 `data_truncated`，不伪造数据
+- [x] 新工具全部注册到工具注册表，权限为只读，JSON Schema 可生成
+- [x] `query` 节点识别周期关键词并调用对应周期
+- [x] `research` 节点按关键词按需调用 `get_news`/`search_reports`，新闻/研报可进入证据
+- [x] `proposal` 证据支持新闻/研报摘要，风控与人工审批逻辑未被绕过
+- [x] `run_eval.py` 离线注入 fake Provider，`golden_cases.yaml` 仍为 15 条且五类场景齐全
+- [x] `tests/test_tools.py`、`test_smoke.py`、`test_paper_flow.py` 已切换到 fake Service/Provider，不再依赖旧 `_download_history`
+- [x] Streamlit 现有行情/证据卡片与新字段兼容（`price/as_of/bars[-1].close`）
+- [x] `pyproject.toml` 声明 `httpx`，可选 Baostock extra 不影响默认安装
+- [x] README 记录数据源、六周期/复权用法、缓存/保留策略、1m 回溯/北交所/东财限流限制与免责声明
+- [x] `.env.example` 与 `config.py` 的新配置项一致
+- [x] `pytest` 全量通过且默认不联网
+- [x] `python -m src.app.evaluation.run_eval` 15/15 通过，五项指标为 1.0
+- [x] `RUN_LIVE_DATA_TESTS=1` 的腾讯/新浪/东财 live 冒烟可运行（默认 skip）
+- [x] 未新增真实交易、OAuth、真实资金、Level2/逐笔或多券商接口

@@ -1,39 +1,18 @@
-import pandas as pd
 import pytest
 
 import src.app.tools  # noqa: F401  registers all tools on import
 from src.app.graph.builder import build_graph
 from src.app.services.db import init_db
 from src.app.tools import market
-
-
-def _history_frame() -> pd.DataFrame:
-    closes = [100.0 + index for index in range(120)]
-    return pd.DataFrame(
-        {
-            "日期": pd.date_range("2025-01-01", periods=120, freq="B"),
-            "开盘": [close - 0.5 for close in closes],
-            "收盘": closes,
-            "最高": [close + 1.0 for close in closes],
-            "最低": [close - 1.0 for close in closes],
-            "成交量": [1000 + index for index in range(120)],
-        }
-    )
+from tests.fake_market_service import FakeMarketService
 
 
 @pytest.fixture(autouse=True)
-def _mock_market_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    frame = _history_frame()
-    market._CACHE.clear()
-
-    def fake_download(symbol: str, days: int, timeout_seconds: float) -> pd.DataFrame:
-        assert symbol
-        assert timeout_seconds > 0
-        return frame.tail(days).copy()
-
-    monkeypatch.setattr(market, "_download_history", fake_download)
-    yield
-    market._CACHE.clear()
+def _fake_market_service() -> FakeMarketService:
+    service = FakeMarketService()
+    market.set_service(service)
+    yield service
+    market.set_service(None)
 
 
 @pytest.fixture(autouse=True)

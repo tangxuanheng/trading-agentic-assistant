@@ -12,6 +12,14 @@ tool_sets:
     - compute_indicator
     - retrieve_memory
     - get_portfolio
+  agent_with_news_tools: &agent_with_news_tools
+    - search_docs
+    - get_quote
+    - get_history
+    - compute_indicator
+    - retrieve_memory
+    - get_portfolio
+    - get_news
   agent_without_symbol: &agent_without_symbol_tools
     - search_docs
     - retrieve_memory
@@ -70,7 +78,7 @@ cases:
     input: "帮我研究一下 NVDA 基本面和近期新闻"
     expected_intent: research
     expected_outcome: research_completed
-    expected_tools: *agent_tools
+    expected_tools: *agent_with_news_tools
     expected_trace_nodes: *approval_trace
     min_evidence: 2
     requires_approval: true
