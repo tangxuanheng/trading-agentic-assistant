@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -6,8 +7,19 @@ from pydantic import BaseModel, Field
 
 from ..config import get_settings
 from ..graph.builder import build_graph
+from ..services.rag_pipeline import ensure_backfill_started
 
-app = FastAPI(title="trading-agentic-assistant", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # 启动时后台回填历史资讯/研报，不阻塞服务就绪。
+    ensure_backfill_started()
+    yield
+
+
+app = FastAPI(
+    title="trading-agentic-assistant", version="0.1.0", lifespan=lifespan
+)
 _graph: Any = None
 
 

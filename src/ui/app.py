@@ -22,6 +22,7 @@ from src.app.observability.trace import clear_traces, recent_traces, trace_sessi
 from src.app.persistence.checkpointer import get_checkpointer
 from src.app.risk.rules import DEFAULT_LIMITS
 from src.app.services.db import init_db
+from src.app.services.rag_pipeline import ensure_backfill_started
 from src.app.tools.registry import invoke
 
 st.set_page_config(
@@ -941,6 +942,7 @@ def _data_gaps(state: dict) -> list[str]:
 def _get_graph():
     settings = get_settings()
     init_db(settings.db_path).close()
+    ensure_backfill_started()
     return build_graph(checkpointer=get_checkpointer(settings.db_path))
 
 

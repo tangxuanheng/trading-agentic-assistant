@@ -993,3 +993,54 @@ def test_calendar_failure_without_local_returns_error(store):
     assert result.error is not None
     assert result.error.code == "network_error"
     assert result.days == []
+
+
+# -- automatic RAG ingestion -----------------------------------------------
+
+
+def test_news_and_reports_call_document_ingestor_once_per_fetch(store):
+    now = datetime(2026, 12, 10, 10, 0, tzinfo=SHANGHAI)
+    calls: list[tuple[str, list]] = []
+
+    def ingestor(kind: str, rows: list) -> int:
+        calls.append((kind, list(rows)))
+        return len(rows)
+
+    news_provider = FakeNewsProvider(
+        items=[_news_snapshot("n1", "茅台获增持", now - timedelta(minutes=5))]
+    )
+    report_provider = FakeReportProvider(
+        items=[_report_snapshot("r1", "维持增持", date(2026, 12, 1))]
+    )
+    service = _service(
+        store,
+        Clock(now),
+        news_providers=[news_provider],
+        report_providers=[report_provider],
+        document_ingestor=ingestor,
+    )
+
+    service.get_news(NewsQuery(symbol="600519", limit=5))
+    service.get_news(NewsQuery(symbol="600519", limit=5))  # 命中缓存，不重复入库
+    service.search_reports(ReportQuery(symbol="600519", limit=5))
+
+    assert [kind for kind, _ in calls] == ["news", "reports"]
+    assert calls[0][1][0].id == "n1"
+    assert calls[1][1][0].id == "r1"
+
+
+def test_ingestor_failure_does_not_break_news_result(store):
+    now = datetime(2026, 12, 10, 10, 0, tzinfo=SHANGHAI)
+
+    def ingestor(kind: str, rows: list) -> int:
+        raise RuntimeError("chroma down")
+
+    provider = FakeNewsProvider(items=[_news_snapshot("n1", "茅台获增持", now)])
+    service = _service(
+        store, Clock(now), news_providers=[provider], document_ingestor=ingestor
+    )
+
+    result = service.get_news(NewsQuery(symbol="600519", limit=5))
+
+    assert result.error is None
+    assert [item.id for item in result.items] == ["n1"]

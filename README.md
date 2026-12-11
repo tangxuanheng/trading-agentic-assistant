@@ -82,7 +82,7 @@ cp .env.example .env
 
 `.env` 中不配置 `LLM_API_KEY` 也可运行：意图识别使用关键词回退，研究摘要直接拼接已有证据。配置 OpenAI 兼容接口后可启用 LLM 分类和摘要。
 
-RAG 默认使用本地开源 embedding（`fastembed` + `BAAI/bge-small-zh-v1.5`），不需要 API key；首次导入或检索时自动下载模型到本地缓存（约 90MB），之后可完全离线运行。设置 `EMBEDDING_PROVIDER=openai` 可切回 OpenAI 兼容的 embedding 接口，`EMBEDDING_PROVIDER=none` 则只做关键词检索。Chroma 集合按「后端 + 模型」分开存放，更换 embedding 模型后需要重新导入文档。若本机无法访问 HuggingFace，可先设置 `HF_ENDPOINT=https://hf-mirror.com` 再启动。
+RAG 默认使用本地开源 embedding（`fastembed` + `BAAI/bge-small-zh-v1.5`），不需要 API key；首次导入或检索时自动下载模型到本地缓存（约 90MB），之后可完全离线运行。设置 `EMBEDDING_PROVIDER=openai` 可切回 OpenAI 兼容的 embedding 接口，`EMBEDDING_PROVIDER=none` 则只做关键词检索。Chroma 集合按「后端 + 模型」分开存放，更换 embedding 模型后需要重新导入文档。若本机无法访问 HuggingFace，可先设置 `HF_ENDPOINT=https://hf-mirror.com` 再启动。数据层抓取到的资讯与研报会在抓取成功后自动写入索引，应用启动时还会在后台回填最近 `RAG_BACKFILL_LIMIT` 条历史记录；`RAG_AUTO_INGEST=false` 可关闭自动入库，仅保留手工 `ingest_text` 导入。
 
 ```bash
 # 初始化 SQLite 并运行 CLI 示例
@@ -273,7 +273,7 @@ summary = retrieve_memory(
 - 北交所（`4xxxxx`/`8xxxxx`/`92xxxx`）覆盖有限：腾讯报价可用但部分标的 K 线为空，需要依赖东财/AkShare 降级，仍可能返回 `no_data`。
 - 行情层只覆盖 A 股六位代码；demo 种子持仓中的 `AAPL/MSFT/SPY` 仅用于展示持仓表，真实风控取价会失败或被拦截。演示建议使用 A 股代码（如 `600519`），或先清空示例持仓。
 - 不接 Level2/逐笔、多券商聚合或真实交易；所有订单和持仓均为模拟数据，无现金账本、手续费、滑点或公司行动建模。
-- RAG 需要先自行导入文档；默认使用本地开源 embedding，模型下载或加载失败（如首次运行无网络）时回退到关键词检索。`session_summaries` 当前提供存储与检索，不自动生成会话摘要。
+- RAG 会自动收录数据层抓取到的资讯与研报（资讯为标题+摘要，研报为标题/机构/评级/预测等元数据，不含正文），并在启动时回填最近 `RAG_BACKFILL_LIMIT` 条；手工 `ingest_text` 仍可用于自有文档。默认使用本地开源 embedding，模型下载或加载失败（如首次运行无网络）时回退到关键词检索。`session_summaries` 当前提供存储与检索，不自动生成会话摘要。
 - Streamlit 提供审批批准/拒绝按钮，并凭一次性令牌恢复图流程；FastAPI `/runs` 仍是实验入口，未提供审批恢复 API。
 - UI 使用默认用户，无登录、权限系统或多用户管理；不提供 7×24 主动扫描、语音/多模态或移动端。
 - 内存 trace 不跨进程共享；离线评估验证流程行为，不代表真实数据质量、模型质量或收益表现。

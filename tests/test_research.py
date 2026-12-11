@@ -127,7 +127,7 @@ def test_chroma_keyword_fallback_and_search_docs_schema(
     assert result.hits[0].document_name == "company.md"
     assert "分红" in result.hits[0].chunk
     assert result.hits[0].score > 0
-    assert set(result.hits[0].model_dump()) == {"document_name", "chunk", "score"}
+    assert {"document_name", "chunk", "score"} <= set(result.hits[0].model_dump())
 
 
 def test_chroma_local_embedding_path(

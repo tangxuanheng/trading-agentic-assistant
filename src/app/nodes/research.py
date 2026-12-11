@@ -9,6 +9,8 @@ from ..services.llm import get_llm_client
 from ..tools.registry import invoke
 from .query import _detect_interval, _wants_news, _wants_reports
 
+_DOC_KIND_LABELS = {"news": "资讯", "report": "研报"}
+
 
 def _extract_symbols(text: str) -> list[str]:
     tickers = re.findall(r"\b[A-Z]{1,6}\b", text.upper())
@@ -86,16 +88,24 @@ def _to_evidence(tool_name: str, data: dict[str, Any]) -> list[Evidence]:
     fetched_at = datetime.now(UTC)
 
     if tool_name == "search_docs":
-        return [
-            Evidence(
-                source=f"search_docs:{hit['document_name']}",
-                fetched_at=fetched_at,
-                snippet=hit["chunk"],
-                confidence=max(0.0, min(1.0, float(hit["score"]))),
+        evidence: list[Evidence] = []
+        for hit in data.get("hits", []):
+            chunk = hit.get("chunk") or ""
+            if not chunk:
+                continue
+            label = _DOC_KIND_LABELS.get(hit.get("kind") or "")
+            source = f"search_docs:{hit['document_name']}"
+            if hit.get("url"):
+                source = f"{source} {hit['url']}"
+            evidence.append(
+                Evidence(
+                    source=source,
+                    fetched_at=fetched_at,
+                    snippet=f"[{label}] {chunk}" if label else chunk,
+                    confidence=max(0.0, min(1.0, float(hit["score"]))),
+                )
             )
-            for hit in data.get("hits", [])
-            if hit.get("chunk")
-        ]
+        return evidence
 
     if tool_name == "get_news":
         return _news_evidence(data, fetched_at)

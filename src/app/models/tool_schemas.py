@@ -204,6 +204,10 @@ class DocHit(BaseModel):
     document_name: str
     chunk: str
     score: float = Field(ge=0.0, le=1.0)
+    kind: str | None = None
+    symbol: str | None = None
+    url: str | None = None
+    published_at: datetime | None = None
 
 
 class DocSearchResult(BaseModel):

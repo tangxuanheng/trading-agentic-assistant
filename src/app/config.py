@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     db_path: Path = Path("data/app.sqlite3")
     chroma_dir: Path = Path("data/chroma")
     trace_log_path: Path = Path("data/traces.jsonl")
+    # 抓取到的资讯/研报自动写入 RAG；关闭后仅保留手工导入。
+    rag_auto_ingest: bool = True
+    # 启动回填时每类（新闻/研报）最多回填条数。
+    rag_backfill_limit: int = 500
     # Equity baseline used by the total-position risk rule (cash + holdings, demo only).
     paper_account_equity: float = 100_000.0
 

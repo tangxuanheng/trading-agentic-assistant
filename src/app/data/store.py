@@ -607,6 +607,14 @@ class MarketStore:
         params.append(limit)
         return [_report_from_row(row) for row in self._fetchall(sql, params)]
 
+    def query_recent_reports(self, limit: int = 500) -> list[ReportRow]:
+        """跨标的读取最近研报，供 RAG 启动回填使用。"""
+        sql = (
+            f"SELECT {_REPORT_COLUMNS} FROM reports "
+            "ORDER BY publish_date DESC LIMIT ?"
+        )
+        return [_report_from_row(row) for row in self._fetchall(sql, (limit,))]
+
     # -- sync state -------------------------------------------------------
 
     def get_sync_state(

@@ -10,6 +10,7 @@ fallback when data is available).
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import threading
 import time
@@ -79,6 +80,10 @@ _MISSING = object()
 _RETRYABLE_CODES = frozenset(
     {"timeout", "network_error", "rate_limited", "provider_unavailable"}
 )
+logger = logging.getLogger(__name__)
+
+# 数据层抓取成功后把行数据交给 RAG 管线（kind, rows）-> 写入 chunk 数。
+DocumentIngestor = Callable[[str, list[Any]], int]
 
 # Trading sessions are inclusive window boundaries, local time.
 _MORNING_OPEN = (9, 15)
@@ -183,9 +188,11 @@ class MarketDataService:
         instrument_providers: list | None = None,
         calendar_providers: list | None = None,
         now_fn: Callable[[], datetime] | None = None,
+        document_ingestor: DocumentIngestor | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self._now_fn = now_fn or (lambda: datetime.now(SHANGHAI))
+        self._document_ingestor = document_ingestor
 
         if store is None:
             self.store = MarketStore(self.settings.market_db_path)
@@ -319,6 +326,15 @@ class MarketDataService:
 
     def _provider_name(self, provider: Any) -> str:
         return getattr(provider, "name", None) or type(provider).__name__.lower()
+
+    def _ingest_documents(self, kind: str, rows: list[Any]) -> None:
+        """把刚抓取到的资讯/研报交给 RAG；失败只记录日志，不影响数据返回。"""
+        if self._document_ingestor is None or not rows:
+            return
+        try:
+            self._document_ingestor(kind, rows)
+        except Exception:  # pragma: no cover - 入库失败不影响主流程
+            logger.warning("rag ingestion failed for %s", kind, exc_info=True)
 
     @staticmethod
     def _provider_priority(provider: Any) -> int:
@@ -973,6 +989,7 @@ class MarketDataService:
                     self.store.upsert_news(rows)
                 except Exception:  # pragma: no cover
                     pass
+                self._ingest_documents("news", rows)
                 stored = self._local_news(symbol_obj, local_keyword, query)
                 source = self._provider_name(provider)
                 items = self._news_items(stored or rows, query.limit)
@@ -1115,6 +1132,7 @@ class MarketDataService:
                     self.store.upsert_reports(rows)
                 except Exception:  # pragma: no cover
                     pass
+                self._ingest_documents("reports", rows)
                 stored = self._local_reports(parsed.symbol, query)
                 return ReportResult(
                     items=self._report_items(stored or rows, query.limit),
@@ -1434,7 +1452,10 @@ def get_market_service() -> MarketDataService:
     global _market_service
     with _service_lock:
         if _market_service is None:
-            _market_service = MarketDataService()
+            # 局部导入避免数据层与 RAG 服务在模块加载期互相依赖。
+            from src.app.services.rag_pipeline import ingest_documents
+
+            _market_service = MarketDataService(document_ingestor=ingest_documents)
         return _market_service
 
 
