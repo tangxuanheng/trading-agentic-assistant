@@ -114,7 +114,7 @@ def test_chroma_keyword_fallback_and_search_docs_schema(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    index = ChromaIndex(tmp_path / "chroma", api_key="")
+    index = ChromaIndex(tmp_path / "chroma", provider="none")
     assert index.ingest_text(
         "company.md", "贵州茅台披露年度分红方案，股票代码为 600519。"
     ) == 1
@@ -128,3 +128,26 @@ def test_chroma_keyword_fallback_and_search_docs_schema(
     assert "分红" in result.hits[0].chunk
     assert result.hits[0].score > 0
     assert set(result.hits[0].model_dump()) == {"document_name", "chunk", "score"}
+
+
+def test_chroma_local_embedding_path(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeEmbedder:
+        def __init__(self, model_name: str) -> None:
+            self.model_name = model_name
+
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            # 用确定性向量替代真实模型，避免测试下载权重。
+            return [[1.0, 0.0] if "茅台" in text else [0.0, 1.0] for text in texts]
+
+    monkeypatch.setattr(rag_service, "LocalEmbedder", FakeEmbedder)
+    index = ChromaIndex(tmp_path / "chroma", provider="local")
+    index.ingest_text("company.md", "贵州茅台披露年度分红方案。")
+    index.ingest_text("industry.md", "白酒行业渠道库存需要持续跟踪。")
+
+    hits = index.search("茅台", top_k=2)
+
+    assert [hit.document_name for hit in hits][0] == "company.md"
+    assert hits[0].score > hits[1].score

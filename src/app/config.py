@@ -16,7 +16,9 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
-    embedding_model: str = "text-embedding-3-small"
+    # Embedding 后端：local（本地开源模型，无需 API key）/ openai / none（仅关键词检索）
+    embedding_provider: str = "local"
+    embedding_model: str = "BAAI/bge-small-zh-v1.5"
     langsmith_tracing: bool = False
     langsmith_project: str = "trading-agentic-assistant"
     db_path: Path = Path("data/app.sqlite3")

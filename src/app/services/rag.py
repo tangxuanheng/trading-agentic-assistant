@@ -1,5 +1,7 @@
 import hashlib
+import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +9,8 @@ from openai import OpenAI
 
 from ..config import get_settings
 from ..models.tool_schemas import DocHit
+
+logger = logging.getLogger(__name__)
 
 
 def _chunks(text: str, chunk_size: int, overlap: int) -> list[str]:
@@ -30,16 +34,61 @@ def _keyword_terms(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]", text.lower()))
 
 
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+class LocalEmbedder:
+    """fastembed 包装：首次使用时加载模型，失败后退回关键词检索。"""
+
+    def __init__(self, model_name: str) -> None:
+        self.model_name = model_name
+        self._model: Any | None = None
+        self._failed = False
+        self._lock = threading.Lock()
+
+    def _load(self) -> Any | None:
+        if self._model is not None or self._failed:
+            return self._model
+        with self._lock:
+            if self._model is None and not self._failed:
+                try:
+                    from fastembed import TextEmbedding
+
+                    self._model = TextEmbedding(model_name=self.model_name)
+                except Exception:
+                    # 未安装 fastembed 或首次下载模型失败时降级为关键词检索。
+                    logger.warning(
+                        "local embedding unavailable, falling back to keyword search",
+                        exc_info=True,
+                    )
+                    self._failed = True
+        return self._model
+
+    def embed(self, texts: list[str]) -> list[list[float]] | None:
+        if not texts:
+            return []
+        model = self._load()
+        if model is None:
+            return None
+        try:
+            return [[float(value) for value in vector] for vector in model.embed(texts)]
+        except Exception:
+            logger.warning("local embedding failed", exc_info=True)
+            return None
+
+
 class ChromaIndex:
-    """Persistent Chroma index with OpenAI embeddings and keyword fallback."""
+    """Persistent Chroma index with local/OpenAI embeddings and keyword fallback."""
 
     def __init__(
         self,
         persist_dir: str | Path,
         *,
+        provider: str | None = None,
+        embedding_model: str | None = None,
         api_key: str | None = None,
         base_url: str | None = None,
-        embedding_model: str | None = None,
     ) -> None:
         import chromadb
 
@@ -47,24 +96,38 @@ class ChromaIndex:
         self.persist_dir = Path(persist_dir)
         self.persist_dir.mkdir(parents=True, exist_ok=True)
         self._client = chromadb.PersistentClient(path=str(self.persist_dir))
-        self._collection = self._client.get_or_create_collection(
-            name="research_docs",
-            metadata={"hnsw:space": "cosine"},
-        )
+        self._provider = (provider or settings.embedding_provider).strip().lower()
         self._embedding_model = embedding_model or settings.embedding_model
+        # 集合按「后端 + 模型」隔离，避免不同维度的向量写入同一集合。
+        raw_name = f"research_docs_{_slug(self._provider)}_{_slug(self._embedding_model)}"
+        self._collection_name = raw_name[:63].rstrip("_")
+        self._collection = self._get_collection()
+        self._local_embedder = (
+            LocalEmbedder(self._embedding_model) if self._provider == "local" else None
+        )
         resolved_api_key = settings.llm_api_key if api_key is None else api_key
-        resolved_base_url = base_url or settings.llm_base_url
-        self._embedding_client = (
+        resolved_base_url = settings.llm_base_url if base_url is None else base_url
+        self._openai_client = (
             OpenAI(api_key=resolved_api_key, base_url=resolved_base_url or None)
-            if resolved_api_key
+            if self._provider == "openai" and resolved_api_key
             else None
         )
 
+    def _get_collection(self) -> Any:
+        return self._client.get_or_create_collection(
+            name=self._collection_name,
+            metadata={"hnsw:space": "cosine"},
+        )
+
     def _embed(self, texts: list[str]) -> list[list[float]] | None:
-        if self._embedding_client is None:
+        if not texts:
+            return []
+        if self._local_embedder is not None:
+            return self._local_embedder.embed(texts)
+        if self._openai_client is None:
             return None
         try:
-            response = self._embedding_client.embeddings.create(
+            response = self._openai_client.embeddings.create(
                 model=self._embedding_model,
                 input=texts,
                 timeout=15,
@@ -72,6 +135,15 @@ class ChromaIndex:
             return [item.embedding for item in response.data]
         except Exception:
             return None
+
+    def _matches_collection_dim(self, vector: list[float]) -> bool:
+        """集合为空或向量维度一致时返回 True。"""
+        try:
+            sample = self._collection.get(limit=1, include=["embeddings"])
+            existing = sample.get("embeddings")
+            return existing is None or len(existing) == 0 or len(existing[0]) == len(vector)
+        except Exception:
+            return False
 
     def ingest_text(
         self,
@@ -93,6 +165,14 @@ class ChromaIndex:
         if embeddings is None:
             # Chroma still persists the chunks; retrieval will use keyword scores.
             embeddings = [[0.0] for _ in chunks]
+        elif not self._matches_collection_dim(embeddings[0]):
+            # 旧集合存的是模型不可用时的占位向量，重建后按新维度写入。
+            logger.warning(
+                "embedding dimension changed, rebuilding collection %s",
+                self._collection_name,
+            )
+            self._client.delete_collection(self._collection_name)
+            self._collection = self._get_collection()
         ids = [
             hashlib.sha256(f"{document_name}:{index}:{chunk}".encode()).hexdigest()
             for index, chunk in enumerate(chunks)
